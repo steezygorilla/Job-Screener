@@ -166,10 +166,17 @@ export default function Home() {
       resumeFiles.forEach(f => fd.append('resumes', f));
 
       const res = await fetch('/api/screen', { method: 'POST', body: fd });
-      const data = await res.json();
+      const text = await res.text();
+      let data: { error?: string; results?: ScreeningResult[] };
+      try {
+        data = JSON.parse(text);
+      } catch {
+        setError(`Server error (${res.status}): ${text.slice(0, 200)}`);
+        return;
+      }
       if (data.error) {
         setError(data.error);
-      } else {
+      } else if (data.results) {
         setResults(data.results);
         const drafts: Record<string, string> = {};
         data.results.forEach((r: ScreeningResult) => {
@@ -177,8 +184,8 @@ export default function Home() {
         });
         setEmailDrafts(drafts);
       }
-    } catch {
-      setError('Something went wrong. Try again.');
+    } catch (err) {
+      setError(`Network error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }

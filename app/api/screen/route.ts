@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import { PDFParse } from 'pdf-parse';
 import Groq from 'groq-sdk';
 import type { ScreeningResult } from '@/lib/algorithm';
 
@@ -10,9 +9,30 @@ function getGroq() {
 }
 
 async function parsePdf(buffer: Buffer): Promise<string> {
-  const parser = new PDFParse({ data: new Uint8Array(buffer) });
-  const result = await parser.getText();
-  return result.text;
+  // Use pdfjs-dist legacy build directly — no worker thread needed, works on Vercel serverless
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = '';
+
+  const data = new Uint8Array(buffer);
+  const doc = await pdfjs.getDocument({
+    data,
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    useSystemFonts: true,
+  }).promise;
+
+  const pageTexts: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    const pageText = content.items
+      .filter(item => 'str' in item)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .map(item => (item as any).str as string)
+      .join(' ');
+    pageTexts.push(pageText);
+  }
+  return pageTexts.join('\n');
 }
 
 async function screenWithGroq(jdText: string, resumeText: string, fileName: string): Promise<ScreeningResult> {
