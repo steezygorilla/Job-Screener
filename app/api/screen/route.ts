@@ -3,6 +3,8 @@ import { PDFParse } from 'pdf-parse';
 import Groq from 'groq-sdk';
 import type { ScreeningResult } from '@/lib/algorithm';
 
+export const maxDuration = 60;
+
 function getGroq() {
   return new Groq({ apiKey: process.env.GROQ_API_KEY });
 }
@@ -95,25 +97,25 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: 'Please upload at least one resume.' }, { status: 400 });
   }
 
-  const results = await Promise.all(
-    resumeFiles.map(async (file) => {
-      try {
-        const buf = Buffer.from(await file.arrayBuffer());
-        const resumeText = await parsePdf(buf);
-        return await screenWithGroq(jobDescription, resumeText, file.name);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unknown error';
-        return {
-          fileName: file.name,
-          decision: 'Maybe' as const,
-          hardRequirements: { met: false, detail: `Could not screen this resume: ${msg}` },
-          relevantExperience: { score: 0, detail: 'Screening failed.' },
-          resultsVsResponsibilities: { type: 'Mixed' as const, detail: 'Screening failed.' },
-          interestingFact: 'N/A — manual review needed',
-        };
-      }
-    })
-  );
+  const results: ScreeningResult[] = [];
+  for (const file of resumeFiles) {
+    try {
+      const buf = Buffer.from(await file.arrayBuffer());
+      const resumeText = await parsePdf(buf);
+      const result = await screenWithGroq(jobDescription, resumeText, file.name);
+      results.push(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      results.push({
+        fileName: file.name,
+        decision: 'Maybe' as const,
+        hardRequirements: { met: false, detail: `Could not screen this resume: ${msg}` },
+        relevantExperience: { score: 0, detail: 'Screening failed.' },
+        resultsVsResponsibilities: { type: 'Mixed' as const, detail: 'Screening failed.' },
+        interestingFact: 'N/A — manual review needed',
+      });
+    }
+  }
 
   return Response.json({ results });
 }
